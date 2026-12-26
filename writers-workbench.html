@@ -1787,6 +1787,7 @@ Ly must not suspect Mara without finding evidence.</pre>
         <h2>Using it</h2>
         <ul>
           <li>Type the name once. It fills the wrapper tag and every section tag in the output, so a character named Kou exports as <code>&lt;Kou&gt;</code> with sections like <code>&lt;Kou_backstory&gt;</code>.</li>
+          <li>Tick <strong>Voyage MD</strong> above the output to write Main and Side characters as flat Markdown instead: <code>###</code> headings and bold-labelled bullets, no XML tags. It applies to copy, .md, lorebooks and live sync, and is saved with the project. The other tabs keep their XML tags.</li>
           <li>Every field is optional. Empty sections are dropped from the output unless you turn off <em>Hide empty</em>.</li>
           <li>The <strong>Scenario</strong> tab holds setting blocks. They export as a lorebook with a single entry, always active by default. Use Lorebook settings to change activation and placement.</li>
           <li>The <strong>Locations</strong> tab exports a lorebook of keyed entries. Each fires when its trigger words appear — set them yourself for generic names like "the kitchen".</li>
@@ -1812,6 +1813,7 @@ Ly must not suspect Mara without finding evidence.</pre>
       <span class="pv-title" id="pvTitle">Markdown output</span>
       <span id="totalTok" title="Estimated, not a real tokenizer count">~0 tokens</span>
       <label class="toggle" title="Hide empty sections"><input type="checkbox" id="hideEmpty" checked> Hide empty</label>
+      <label class="toggle" title="Export characters as flat Markdown (### headings and bold-labelled bullets) instead of XML tags"><input type="checkbox" id="voyageMd"> Voyage MD</label>
       <div class="pv-actions">
         <button class="btn" id="btnCopy">Copy</button>
         <button class="btn" id="btnAll" hidden>Download lorebook .json</button>
@@ -2195,14 +2197,7 @@ function seg(st, kind, hide){
   }
 
   // voice (shared shape)
-  const dlg = listOf("dialogue");
-  let allDlg = dlg;
-  if(PROMPTS_FOR[kind] && st.fields.usePrompts){
-    const answered = PROMPTS_FOR[kind]
-      .map(pr=>(st.fields["dlg_"+pr[0]]||"").trim())
-      .filter(Boolean);
-    allDlg = answered.concat(dlg);
-  }
+  const allDlg = voiceLines(st, kind);
   if(g("tone")||allDlg.length||!hide){
     let v = "# Voice & Example Dialogue\n\nTone: "+g("tone");
     if(allDlg.length) v += "\n\nExample Dialogue:\n"+allDlg.map(d=>"- "+d).join("\n");
@@ -2210,6 +2205,13 @@ function seg(st, kind, hide){
   }
   block("notes", "Notes", g("notes"));
   return S_;
+}
+
+/* example dialogue: answered writing prompts first, then the free lines */
+function voiceLines(st, kind){
+  const dlg = (st.lists.dialogue||[]).map(s=>s.trim()).filter(Boolean);
+  if(!PROMPTS_FOR[kind] || !st.fields.usePrompts) return dlg;
+  return PROMPTS_FOR[kind].map(pr=>(st.fields["dlg_"+pr[0]]||"").trim()).filter(Boolean).concat(dlg);
 }
 
 /* Section tag names. Keys are the push() keys used in seg(); values are the
@@ -2254,8 +2256,297 @@ function wrapSeg(st, kind, x){
   if(!body) return "";
   return "<"+t+">\n" + body + "\n</"+t+">";
 }
+/* ================= Voyage MD =================
+   Optional flat-Markdown layout for the Main and Side tabs. One table drives both the
+   export and the import. Rows: [form section, label, items, type]
+     fields (default)  items = [[sub-label or null, field key], …] on one bullet
+     inline / list     items = list key; "inline" is comma-separated when that is safe
+   Special rows: name, triggers, relationships, dialogue. */
+const VOYAGE_ANTHRO = [["Coat","coat"],["Ears","ears"],["Tail","tail"],["Muzzle & teeth","muzzle"],
+  ["Hands & feet","pawsHands"],["Build & stance","stance"],["Other features","anthroOther"]];
+const VOYAGE_STATUS = ["status","Status",[[null,"statusWhere"],["Feelings about it","statusFeel"]]];
+const VOYAGE_KNOWS  = ["triggers","Knowledge",[["Knows","knows"],["Wrongly believes","wrongBelief"]]];
+const VOYAGE = {
+  main: [
+    ["Identity & Background", [
+      ["identity","Name",null,"name"],
+      ["identity","Demographics",[["Age","age"],["Race","race"],["Species","species"],["Orientation","orientation"],["Occupation","occupation"]]],
+      VOYAGE_STATUS,
+      ["backstory","History",[[null,"backstory"]]],
+      ["abilities","Abilities & Skills",[[null,"abilities"]]],
+      ["abilities","Weaknesses",[[null,"weaknesses"]]],
+      ["personalGoal","Goal",[[null,"goal"],["Personal goal","personalGoal"]]]
+    ]],
+    ["Appearance & Presence", [
+      ["appearance","Face & Hair",[["Skin","skin"],["Face","face"],["Eyes","eyes"],["Hair","hair"]]],
+      ["appearance","Attire",[[null,"clothes"]]],
+      ["appearance","Overall Vibe",[[null,"vibe"]]],
+      ["anthro","Non-Human Features",VOYAGE_ANTHRO],
+      ["presence","Presence",[[null,"presence"]]]
+    ]],
+    ["Body & Intimate Details", [
+      ["appearance","Build",[["Height","height"],["Body type","body"]]],
+      ["nsfwLook","Intimate Anatomy",[["Chest","chest"],["Hips & rear","hips"],["Genitals","genitals"],["Marks","marks"]]],
+      ["nsfwLook","Grooming & Underwear",[["Body & pubic hair","bodyHair"],["Underwear","underwear"]]],
+      ["nsfwLook","Scent & Skin",[[null,"scent"]]],
+      ["nsfwLook","Other Body Details",[[null,"nsfwOther"]]]
+    ]],
+    ["Personality & Psychology", [
+      ["tags","Traits","tags","inline"],
+      ["contradiction","Core Contradiction",[[null,"contradiction"]]],
+      ["triggers","Core Belief & Strategy",[[null,"coreBelief"],["Strategy","protectiveStrategy"],["Emotional need","emotionalNeed"],["What shifts it","changeCondition"]]],
+      VOYAGE_KNOWS,
+      ["triggers","","triggers","triggers"]
+    ]],
+    ["Intimacy", [
+      ["intimacy","Core Dynamic",[[null,"intimacy"]]],
+      ["intimacy","Boundaries & Friction Points",[[null,"friction"]]],
+      ["intimacy","Drawn To",[[null,"drawnTo"]]],
+      ["intimacy","Kinks & Turn-Ons","kinks","reasons"],
+      ["intimacy","Turn-Offs & Hard Limits","limitsNsfw","list"],
+      ["intimacy","Solo Habits",[["Frequency","soloFrequency"],["Setting","soloWhere"],["Fantasies","soloFantasy"],["Feelings","soloFeeling"]]]
+    ]],
+    ["Hobbies, Quirks & Relationships", [
+      ["hobbies","Hobbies","hobbies","list"],
+      ["likes","Likes","likes","list"],
+      ["likes","Dislikes","dislikes","list"],
+      ["likes","Fears","fears","list"],
+      ["quirks","Quirks",[[null,"quirks"]]],
+      ["relationships","Relationship","relationships","relationships"]
+    ]],
+    ["Voice & Dialogue", [
+      ["voice","Tone",[[null,"tone"]]],
+      ["voice","","dialogue","dialogue"]
+    ]]
+  ],
+  side: [
+    ["Identity & Background", [
+      ["identity","Name",null,"name"],
+      ["identity","Demographics",[["Age","age"],["Race","race"],["Role","role"]]],
+      VOYAGE_STATUS,
+      ["function","Function in the Story",[[null,"function"]]],
+      ["function","Connection to the Cast",[[null,"connection"]]],
+      ["want","Goal",[[null,"want"]]]
+    ]],
+    ["Appearance & Presence", [
+      ["look","Look",[[null,"look"]]],
+      ["presence","Presence",[[null,"presence"]]]
+    ]],
+    ["Personality & Psychology", [
+      ["tags","Traits","tags","inline"],
+      VOYAGE_KNOWS,
+      ["triggers","","triggers","triggers"]
+    ]],
+    ["Hobbies, Quirks & Relationships", [
+      ["quirk","Quirks",[[null,"quirk"]]],
+      ["relationships","Relationship","relationships","relationships"]
+    ]],
+    ["Voice & Dialogue", [
+      ["voice","Tone",[[null,"tone"]]],
+      ["voice","","dialogue","dialogue"]
+    ]]
+  ]
+};
+const VOYAGE_END = "[.!?…:;,。！？][\"'”’)\\]*_}]*";
+const voyageOn = kind => (kind==="main" || kind==="side") && $("#voyageMd").checked;
+const voyageDot = s => new RegExp(VOYAGE_END+"$").test(s) ? s : s+".";
+const voyageItem = s => /\s/.test(s) ? voyageDot(s) : s;   // only multi-word items end with a period
+const voyageIndent = (s, pad) => s.replace(/\n(?=[^\n])/g, "\n"+pad);
+/* "Being pinned — the relief of it" / "Kuro: twin sister" -> [subject, rest] */
+function voyageSplit(s){
+  const m = s.match(/^([^\n:—–*]{1,80}?)(?:\s+[—–-]\s+|\s*:\s+)([\s\S]+)$/);
+  return m ? [m[1].trim(), m[2].trim()] : null;
+}
+/* -> [{title, rows:[{key, md}]}]; key is the form section the row's tokens count toward */
+function voyageSections(st, kind, hide){
+  const g = k => (typeof st.fields[k]==="string" ? st.fields[k] : "").trim();
+  const listOf = k => (st.lists[k]||[]).map(x=>x.trim()).filter(Boolean);
+  const name = st.name.trim() || "[Name]";
+  const P = name+"'s ";
+  const lead = t => /^([-*•]|\d+[.)])\s/.test(t) ? "\n  "+t : " "+t;   // a value that is itself a list starts below its label
+  const out_ = VOYAGE[kind].map(([title, rows])=>{
+    const made = [];
+    rows.forEach(([key, label, items, type])=>{
+      const add = md => made.push({key:key, md:md});
+      const bold = label==="Drawn To" ? "- **"+name+" is Drawn To**:" : "- **"+P+label+"**:";
+      if(type==="name"){
+        const al = g("aliases");
+        if(st.imported ? !(g("fullName") || al) : (hide && !st.name.trim() && !g("fullName") && !al)) return;
+        add("- **Name**: "+voyageDot((g("fullName") || name)+(al ? " (aliases: "+al+")" : "")));
+      } else if(!type){
+        if(key==="anthro" && !st.fields.useAnthro) return;
+        const t = items.filter(x=>g(x[1])).map(x=>(x[0] ? x[0]+": " : "")+voyageDot(g(x[1]))).join(" ");
+        if(t) add(bold+lead(voyageIndent(t,"  "))); else if(!hide) add(bold);
+      } else if(type==="triggers"){
+        listOf(items).forEach(t=>{
+          const m = t.match(/^(When\s[^,\n]+),\s+([\s\S]+)$/);
+          add("- "+voyageIndent(m && !t.includes("**") ? "**"+m[1]+"**, "+voyageDot(m[2]) : voyageDot(t), "  "));
+        });
+      } else if(type==="relationships"){
+        const graph = window.wwRelationshipsForCard ? window.wwRelationshipsForCard(st) : [];
+        const all = graph.concat(listOf(items));
+        all.forEach(t=>{
+          const x = voyageSplit(t);
+          add(voyageIndent(x ? "- **"+name+" & "+x[0]+"**: "+voyageDot(x[1]) : bold+" "+voyageDot(t), "  "));
+        });
+        if(!all.length && !hide) add(bold);
+      } else if(type==="dialogue"){
+        voiceLines(st, kind).forEach(t=>add("- "+voyageIndent(t,"  ")));
+      } else {
+        const arr = listOf(items);
+        if(!arr.length){ if(!hide) add(bold); return; }
+        if(type==="inline" && !arr.some(x=>/[,;\n]/.test(x))){ add(bold+" "+voyageDot(arr.join(", "))); return; }
+        add(bold+"\n"+arr.map(t=>{
+          const x = type==="reasons" && voyageSplit(t);
+          return "  - "+voyageIndent(x ? "**"+x[0]+"**: "+voyageDot(x[1]) : voyageItem(t), "    ");
+        }).join("\n"));
+      }
+    });
+    return {title:title, rows:made};
+  });
+  const notes = g("notes");
+  if(notes || !hide) out_.push({title:"Notes", rows:[{key:"notes", md:notes}]});
+  return out_.filter(x=>x.rows.length);
+}
+function voyageMd(st, kind, hide){
+  const P = (st.name.trim() || "[Name]")+"'s ";
+  return voyageSections(st, kind, hide)
+    .map(x=>("### "+P+x.title+"\n\n"+x.rows.map(r=>r.md).join("\n")).trim()).join("\n\n");
+}
+
+/* a Voyage MD heading: "### Kou's Identity & Background" */
+const VOYAGE_HEAD = new RegExp("^#{1,6}[ \\t]+(.+?)['’]s[ \\t]+("+
+  VOYAGE.main.map(x=>x[0]).concat("Notes").join("|")+")[ \\t]*$","i");
+function isVoyage(text){
+  return String(text||"").split(/\r?\n/).some(l=>{ const m = l.match(VOYAGE_HEAD); return m && !/^notes$/i.test(m[2]); });
+}
+/* Voyage MD -> the same proposals parsePastedCharacter() makes. Anything without a
+   matching field goes to Notes, and text outside the sections to the normal parser. */
+function parseVoyage(text, kind){
+  const form = document.getElementById("form-"+kind);
+  const low = x => x.toLowerCase().replace(/\s+/g," ").trim();
+  const rowsByLabel = {}, props = [], rest = [], notes = [], fields = {}, lists = {};
+  VOYAGE[kind].forEach(([,rows])=>rows.forEach(r=>{ if(r[1]) rowsByLabel[low(r[1])] = r; }));
+  const unDot = v => v.replace(/([^.])\.$/,"$1");
+  const setField = (key, v)=>{
+    v = v.trim(); if(!v) return;
+    // one-line inputs lose the period the export added
+    if(!form.querySelector('textarea[data-k="'+key+'"]')) v = unDot(v);
+    fields[key] = fields[key] ? fields[key]+"\n\n"+v : v;
+  };
+  const addList = (key, v)=>{
+    v = v.trim(); if(!v) return;
+    if(!LISTS[key].multiline) v = unDot(v);
+    (lists[key] = lists[key] || []).push(v);
+  };
+  let name = "", section = "", item = null, noteLines = null;
+  const relation = v => LIST_KEYS[kind].includes("relationships") ? addList("relationships", v) : notes.push("Relationship: "+v.trim());
+
+  const flush = ()=>{
+    if(!item) return;
+    const {body, subs} = item; item = null;
+    const m = body.match(/^\*\*([^\n]+?)(:?)\*\*(:?)[ \t]*([\s\S]*)$/);
+    const colon = !!(m && (m[2] || m[3]));
+    const val = m ? m[4].trim() : "";
+    let label = m ? m[1].trim() : "";
+    if(colon){
+      if(name && label.startsWith(name+" & ")){ if(val) relation(label.slice(name.length+3)+" — "+val); return; }
+      if(name && label.startsWith(name+" is ")) label = label.slice(name.length+4);
+      else if(name && /^['’]s /.test(label.slice(name.length)) && label.startsWith(name)) label = label.slice(name.length+3);
+      else if(!rowsByLabel[low(label)]) label = label.replace(/^.+?['’]s\s+/,"").replace(/^.+?\s+is\s+(?=drawn to$)/i,"");
+    }
+    const row = colon && rowsByLabel[low(label)];
+    if(!row){
+      if(section==="personality & psychology" && (!colon || /^when\b/i.test(label)))
+        addList("triggers", m && !colon ? body.replace(/^\*\*([^\n]+?)\*\*/,"$1") : body);
+      else if(section==="voice & dialogue") addList("dialogue", body);
+      else if(colon){ if(val || subs.length) notes.push(label+": "+[val].concat(subs.map(x=>"- "+x)).filter(Boolean).join("\n")); }
+      else notes.push(body);
+      return;
+    }
+    const [, , items, type] = row;
+    if(type==="name"){
+      const a = val.match(/^([\s\S]*?)\s*\(aliases:\s*([\s\S]*)\)\.?$/i);
+      const full = unDot(a ? a[1] : val).trim();
+      if(!name && full && full!=="[Name]") name = full;
+      if(full && full!==name && full!=="[Name]") setField("fullName", full);
+      if(a) setField("aliases", a[2]);
+    } else if(type==="relationships"){ if(val) relation(val); }
+    else if(type){
+      if(val){
+        if(type==="inline") unDot(val).split(val.includes(";") ? ";" : ",").forEach(x=>addList(items, x));
+        else addList(items, val);
+      }
+      subs.forEach(x=>{
+        const k = x.match(/^\*\*([^\n]+?)\*\*:[ \t]*([\s\S]+)$/);
+        addList(items, k ? k[1]+" — "+k[2] : x);
+      });
+    } else {
+      const full = [val].concat(subs.map(x=>"- "+x)).filter(Boolean).join("\n");
+      const labels = items.filter(x=>x[0]);
+      let first = full;
+      if(labels.length){
+        const re = new RegExp("(^|"+VOYAGE_END+"\\s+)("+labels.map(x=>pasteReEsc(x[0])).join("|")+"):[ \\t]*","g");
+        const hits = [...full.matchAll(re)];
+        first = hits.length ? full.slice(0, hits[0].index+hits[0][1].length) : full;
+        hits.forEach((h,i)=>{
+          const end = i+1<hits.length ? hits[i+1].index+hits[i+1][1].length : full.length;
+          setField(labels.find(x=>x[0]===h[2])[1], full.slice(h.index+h[0].length, end));
+        });
+      }
+      if(first.trim()){
+        const main = items.find(x=>!x[0]);
+        if(main) setField(main[1], first); else notes.push(label+": "+first.trim());
+      }
+    }
+  };
+
+  let gap = false;
+  String(text).replace(/\r\n?/g,"\n").split("\n").forEach(line=>{
+    const h = line.match(VOYAGE_HEAD);
+    if(h){
+      flush(); gap = false;
+      const n = h[1].trim();
+      if(!name && n!=="[Name]") name = n;
+      section = low(h[2]); noteLines = section==="notes" ? [] : null;
+      if(noteLines) notes.push(noteLines);
+      return;
+    }
+    if(noteLines){ noteLines.push(line); return; }
+    if(!section){ rest.push(line); return; }
+    if(!line.trim()){ gap = true; return; }
+    if(/^(-{3,}|`{3}\w*)\s*$/.test(line)){ flush(); return; }
+    const b = line.match(/^(\s*)[-*•]\s+(.*)$/);
+    const pad = line.match(/^\s*/)[0].length;
+    if(b && !pad){ flush(); item = {body:b[2], subs:[]}; gap = false; return; }
+    if(item && (pad || !gap)){
+      const nl = gap ? "\n\n" : "\n";
+      if(b && pad<4) item.subs.push(b[2]);
+      else if(item.subs.length) item.subs[item.subs.length-1] += nl+line.replace(/^ {0,4}/,"");
+      else item.body += nl+line.replace(/^ {0,2}/,"");
+      gap = false; return;
+    }
+    flush(); gap = false; rest.push(line);
+  });
+  flush();
+
+  if(name) props.push({label:"Name", apply:{kind:"name", value:name}, preview:name});
+  const taken = new Set();
+  if(rest.join("").trim()) parsePastedCharacter(rest.join("\n"), kind).forEach(p=>{
+    if(p.apply.kind==="name") return;
+    taken.add(p.apply.key); props.push(p);
+  });
+  Object.entries(fields).forEach(([k,v])=>props.push({label:prettyLabel(k),
+    apply:{kind:taken.has(k) ? "append" : "field", key:k, value:v}, preview:v}));
+  Object.entries(lists).forEach(([k,v])=>props.push({label:prettyLabel(k), apply:{kind:"list", key:k, value:v}, preview:v.join(" · ")}));
+  const n = notes.map(x=>Array.isArray(x) ? x.join("\n").trim() : x).filter(Boolean).join("\n\n");
+  if(n) props.push({label:"Notes", apply:{kind:"append", key:"notes", value:n}, preview:n.slice(0,140)});
+  return props;
+}
+
 function cardMd(st, kind, hide){
   if(st.imported && (kind==="main" || kind==="side")) return importedLoreText(st,kind);
+  if(voyageOn(kind)) return voyageMd(st, kind, hide)+"\n";
   const parts = seg(st, kind, hide).map(x=>wrapSeg(st, kind, x)).filter(Boolean);
   return "<"+tagOf(st,kind)+">\n" + parts.join("\n\n").replace(/\n{3,}/g,"\n\n").trim() + "\n</"+tagOf(st,kind)+">\n";
 }
@@ -2275,14 +2566,17 @@ function render(){
     while((j = s.indexOf(needle, i)) > -1){ o += esc(s.slice(i,j))+'<span class="n">'+esc(needle)+'</span>'; i = j+needle.length; }
     return o + esc(s.slice(i));
   };
-  const html = md.split("\n").map(line=>/^<\/?[\p{L}\p{M}\p{N}_.\-]+>$/u.test(line)
+  const voyage = voyageOn(mode);
+  $("#voyageMd").closest("label").style.display = VOYAGE[mode] ? "" : "none";   // characters only
+  const html = md.split("\n").map(line=>(/^<\/?[\p{L}\p{M}\p{N}_.\-]+>$/u.test(line) || (voyage && /^### /.test(line)))
     ? '<span class="h">'+hlName(line)+'</span>' : hlName(line)).join("\n");
   out.innerHTML = html;
 
   // per-section tokens
-  const segs = seg(cur(), mode, $("#hideEmpty").checked);
+  const hide = $("#hideEmpty").checked;
   const byKey = {};
-  segs.forEach(x=>{ byKey[x.key] = (byKey[x.key]||0) + estTokens(wrapSeg(cur(), mode, x)); });
+  if(voyage) voyageSections(cur(), mode, hide).forEach(x=>x.rows.forEach(r=>{ byKey[r.key] = (byKey[r.key]||0) + estTokens(r.md); }));
+  else seg(cur(), mode, hide).forEach(x=>{ byKey[x.key] = (byKey[x.key]||0) + estTokens(wrapSeg(cur(), mode, x)); });
   Array.from(pane().querySelectorAll(".tok")).forEach(el=>{
     const t = byKey[el.dataset.tok] || 0;
     el.textContent = t ? "~"+fmtTok(t)+"t" : "";
@@ -2539,6 +2833,7 @@ $$("[data-add]").forEach(btn=>{
 });
 
 $("#hideEmpty").addEventListener("change", render);
+$("#voyageMd").addEventListener("change", render);
 
 /* ================= toast ================= */
 let tid;
@@ -2662,6 +2957,9 @@ const MASTER_KINDS = [
   ["concept",  "Concept"]
 ];
 function entryHasContent(st, kind, hide){
+  if(voyageOn(kind) && !st.imported)
+    return voyageSections(st, kind, true).some(x=>x.rows.some(r=>r.md && !(r.key==="identity" && /^- \*\*Name\*\*:/.test(r.md) &&
+      !(st.fields.fullName||"").trim() && !(st.fields.aliases||"").trim())));
   const md = cardMd(st, kind, hide);
   // more than the bare wrapper + identity name line
   return md.replace(/<[^>]+>/g,"").replace(/^Name: .*$/m,"").trim().length > 0;
@@ -4588,6 +4886,7 @@ function snapshot(){
     relationships: RELATIONSHIPS, relationshipPositions: REL_POS, relationshipLoreSettings: REL_LORE_STATE.loreSettings || {},
     mainConstant: $("#mainConstant") ? $("#mainConstant").checked : false,
     hideEmpty: $("#hideEmpty").checked,
+    voyageMd: $("#voyageMd").checked,
     savedAt: Date.now()
   };
 }
@@ -4600,7 +4899,7 @@ function emptyProjectState(){
   return {
     v:2, mode:"main", rosters:rosters, lore:lore,
     relationships:[], relationshipPositions:{},
-    mainConstant:false, hideEmpty:true, savedAt:Date.now()
+    mainConstant:false, hideEmpty:true, voyageMd:false, savedAt:Date.now()
   };
 }
 
@@ -4659,6 +4958,7 @@ function resetWorkspaceData(){
   LORE_IDS.forEach(id=>{ const el=document.getElementById(id); if(el) el.value=""; });
   if($("#mainConstant")) $("#mainConstant").checked=false;
   if($("#hideEmpty")) $("#hideEmpty").checked=true;
+  $("#voyageMd").checked=false;
   mode="main";
 }
 
@@ -4689,6 +4989,7 @@ function applyProjectState(d){
   });
   if($("#mainConstant")) $("#mainConstant").checked=!!d.mainConstant;
   if(typeof d.hideEmpty==="boolean") $("#hideEmpty").checked=d.hideEmpty;
+  $("#voyageMd").checked=d.voyageMd===true;
   if(typeof d.mode==="string" && Object.hasOwn(S,d.mode)) mode=d.mode;
 }
 
@@ -5035,6 +5336,9 @@ function lorebookToProjectState(book, opts){
   if(mainConstant) state.mainConstant = true;
   const relSecRe = new RegExp('^[ \\t]*<('+PASTE_TAG+'_relationships)>[ \\t]*\\n?([\\s\\S]*?)\\n?[ \\t]*</\\1>[ \\t]*$','gmu');
   const pendingSettings = [];
+  const castLines = new Set();
+  const castKey = l=>l.replace(/\s+/g,' ').replace(/\.$/,'').trim();
+  entries.filter(isCast).forEach(e=>String(e.content || '').split(/\r?\n/).forEach(l=>castLines.add(castKey(l))));
 
   entries.forEach(e=>{
     const comment = String(e.comment || '').trim();
@@ -5069,6 +5373,20 @@ function lorebookToProjectState(book, opts){
     if(e.uid !== undefined) links.push({ uid:e.uid, wwId:st.id });
     const found = parsePastedCharacter(content, kind);
     let props = found;
+    if(VOYAGE[kind] && isVoyage(content)){
+      state.voyageMd = true;
+      /* relationship lines that came from the graph are rebuilt from the [Cast] entry */
+      if(hasCast){
+        const who = ((found.find(p=>p.apply.kind === 'name') || {apply:{}}).apply.value) || title;
+        const inCast = v=>{ const i = v.indexOf(' — '); return i > -1 && castLines.has(castKey(who+' to '+v.slice(0,i)+': '+v.slice(i+3))); };
+        props.forEach(p=>{
+          if(p.apply.kind === 'list' && p.apply.key === 'relationships') p.apply.value = p.apply.value.filter(v=>!inCast(v));
+          if(kind === 'side' && p.apply.key === 'notes') p.apply.value = p.apply.value.split('\n\n')
+            .filter(x=>!(x.startsWith('Relationship: ') && inCast(x.slice(14)))).join('\n\n');
+        });
+        props = props.filter(p=>p.apply.value.length);
+      }
+    }
     if(!workbench){
       // an entry from elsewhere is named by its comment, then its heading, then its keys
       const parsed = props.find(p=>p.apply.kind === 'name');
@@ -5457,6 +5775,7 @@ async function readExternalCardFile(file){
     originalFile:cardBytesToBase64(bytes),isPng:png};
 }
 function importedTemplateText(st,kind){
+  if(voyageOn(kind)) return voyageMd(st,kind,true);
   return seg(st,kind,true).filter(x=>x.key!=='identity' || Object.entries(st.fields).some(([k,v])=>
     ['fullName','aliases','age','race','species','orientation','occupation','goal','role'].includes(k) && typeof v==='string' && v.trim()))
     .map(x=>wrapSeg(st,kind,x)).filter(Boolean).join('\n\n');
@@ -5998,6 +6317,7 @@ function pasteKeyValues(body, kind, name, runOn){
 
 /* main parser: text -> proposed changes */
 function parsePastedCharacter(text, kind){
+  if(VOYAGE[kind] && isVoyage(text)) return parseVoyage(text, kind);
   PM = pasteMapsFor(kind);
   const proposals = [];   // {label, apply:{kind:'field'|'list'|'name', key, value}, preview}
   let name = '';
@@ -7382,6 +7702,7 @@ pre#out .n{color:#e8b880}
   white-space:pre-wrap;
 }
 .ww-doc li::marker{color:var(--name)}
+.ww-doc li.ww-sub{margin-left:1.4em}
 
 .ww-sr-only{
   position:absolute!important;
@@ -8075,8 +8396,10 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
 
   const totalTokBadge = document.getElementById("totalTok");
   const hideEmptyToggle = document.getElementById("hideEmpty");
+  const voyageToggle = document.getElementById("voyageMd");
   if(totalTokBadge) toolsRow.append(totalTokBadge);
   if(hideEmptyToggle && hideEmptyToggle.closest("label")) toolsRow.append(hideEmptyToggle.closest("label"));
+  if(voyageToggle) toolsRow.append(voyageToggle.closest("label"));
   toolsRow.append(targetLabel);
   tools.append(toolsRow, progressLine, help);
   preview.insertBefore(tools, output);
@@ -8099,6 +8422,7 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
     } else {
       const box = document.createElement("div");
       for (let i = 0; i < sel.rangeCount; i++) box.append(sel.getRangeAt(i).cloneContents());
+      box.querySelectorAll("strong").forEach(b => b.replaceWith("**" + b.textContent + "**"));
       const blocks = [];
       const walk = el => {
         for (const n of el.childNodes) {
@@ -8108,7 +8432,7 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
           if (n.tagName === "H1") { if (t) blocks.push("# " + t); }
           else if (n.tagName === "H2" || n.tagName === "H3") { if (t) blocks.push("## " + t); }
           else if (n.tagName === "UL" || n.tagName === "OL") {
-            const items = [...n.children].map(li => "- " + li.textContent.trim()).filter(x => x.length > 2);
+            const items = [...n.children].map(li => (li.classList.contains("ww-sub") ? "  - " : "- ") + li.textContent.trim()).filter(x => x.trim().length > 2);
             if (items.length) blocks.push(items.join("\n"));
           }
           else if (n.tagName === "LI") { if (t) blocks.push("- " + t); }
@@ -8163,6 +8487,17 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
       ? "Scenario"
       : ((nameField && nameField.value.trim()) || "[Name]");
     documentBody.append(node("h1", "ww-doc-title", title));
+
+    // Voyage MD: show **labels** as bold and keep nested bullets nested.
+    const voyage = !!(voyageToggle && voyageToggle.checked) && (kind === "main" || kind === "side");
+    const listItem = (text, sub)=>{
+      if(!voyage) return node("li", "", text);
+      const li = node("li", sub ? "ww-sub" : "");
+      text.split(/\*\*([^*]+)\*\*/).forEach((part,i)=>{
+        if(part) li.append(i % 2 ? node("strong", "", part) : document.createTextNode(part));
+      });
+      return li;
+    };
 
     let hasTitle = true;
     let sectionDepth = 0;
@@ -8247,7 +8582,7 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
           documentBody.append(list);
         }
 
-        lastListItem = node("li", "", bullet[1]);
+        lastListItem = listItem(bullet[1], /^\s/.test(line));
         list.append(lastListItem);
         return;
       }
