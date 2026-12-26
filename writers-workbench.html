@@ -588,6 +588,7 @@ pre#out .h{color:var(--accent)}
         <div class="field"><label>Usual underwear</label><textarea data-k="underwear" placeholder="What they default to. Practical and worn soft, or chosen with someone in mind."></textarea></div>
         <div class="field"><label>Marks, scars, piercings, tattoos</label><textarea data-k="marks" placeholder="What's normally covered — and what a partner would notice first."></textarea></div>
         <div class="field"><label>Scent &amp; skin</label><textarea data-k="scent" placeholder="How they smell, how warm they run, how their skin feels."></textarea></div>
+        <div class="field"><label>Climax response</label><textarea data-k="climax" placeholder="What gives them away, the sounds they make, how they feel about it afterwards."></textarea></div>
         <div class="field"><label>Anything else</label><textarea data-k="nsfwOther"></textarea></div>
       </div>
     </details>
@@ -2089,7 +2090,7 @@ function seg(st, kind, hide){
     }
 
     const nsfwPairs = kv([["Chest",g("chest")],["Hips & rear",g("hips")],["Genitals",g("genitals")],["Body & pubic hair",g("bodyHair")]]);
-    const nsfwFree = [["Usual underwear",g("underwear")],["Marks",g("marks")],["Scent & skin",g("scent")],["Other",g("nsfwOther")]].filter(x=>x[1]);
+    const nsfwFree = [["Usual underwear",g("underwear")],["Marks",g("marks")],["Scent & skin",g("scent")],["Climax response",g("climax")],["Other",g("nsfwOther")]].filter(x=>x[1]);
     if(nsfwPairs.length || nsfwFree.length || !hide){
       let t = "# "+P+" Body & Intimate Details\n\n";
       if(nsfwPairs.length) t += nsfwPairs.join("\n");
@@ -2289,6 +2290,7 @@ const VOYAGE = {
       ["nsfwLook","Intimate Anatomy",[["Chest","chest"],["Hips & rear","hips"],["Genitals","genitals"],["Marks","marks"]]],
       ["nsfwLook","Grooming & Underwear",[["Body & pubic hair","bodyHair"],["Underwear","underwear"]]],
       ["nsfwLook","Scent & Skin",[[null,"scent"]]],
+      ["nsfwLook","Climax Response",[[null,"climax"]]],
       ["nsfwLook","Other Body Details",[[null,"nsfwOther"]]]
     ]],
     ["Personality & Psychology", [
@@ -2603,7 +2605,7 @@ const COUNT_MAP = {
         anthro:["coat","ears","tail","muzzle","pawsHands","stance","anthroOther"],
         status:["statusWhere","statusFeel"], presence:["presence"],
         triggers:["coreBelief","protectiveStrategy","emotionalNeed","changeCondition","knows","wrongBelief"],
-        nsfwLook:["chest","hips","genitals","bodyHair","underwear","marks","scent","nsfwOther"],
+        nsfwLook:["chest","hips","genitals","bodyHair","underwear","marks","scent","climax","nsfwOther"],
         backstory:["backstory"], abilities:["abilities","weaknesses"], contradiction:["contradiction"],
         intimacy:["intimacy","drawnTo","friction","soloFrequency","soloWhere","soloFantasy","soloFeeling"], quirks:["quirks"],
         personalGoal:["personalGoal"], voice:["tone"], notes:["notes"]},
@@ -6018,7 +6020,7 @@ const PASTE_LABELS_CHAR = {
   'core dynamic':'intimacy', 'drawn to':'drawnTo', 'friction points':'friction',
   'chest':'chest', 'hips':'hips', 'hips and rear':'hips', 'genitals':'genitals',
   'body and pubic hair':'bodyHair', 'pubic hair':'bodyHair', 'usual underwear':'underwear',
-  'underwear':'underwear', 'marks':'marks', 'scent':'scent', 'scent and skin':'scent',
+  'underwear':'underwear', 'marks':'marks', 'scent':'scent', 'scent and skin':'scent', 'climax response':'climax', 'climax':'climax',
   'coat':'coat', 'ears':'ears', 'tail':'tail', 'muzzle':'muzzle', 'muzzle and teeth':'muzzle',
   'hands and feet':'pawsHands', 'build and stance':'stance',
   'abilities/skills':'abilities', 'weaknesses':'weaknesses',
