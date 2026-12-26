@@ -3,7 +3,7 @@
 ## December 26th, 2026
 
 ### Added
-- **Voyage MD** toggle above the output (off by default, saved with the project). It writes Main and Side characters as flat Markdown: `## Name's …` headings, bold labels on their own line, short `*` lists, and prose with one sentence per line. No XML tags. It applies to copy, .md, lorebook exports, live sync and imported cards. Other tabs and the [Cast] Relationships entry keep their XML tags.
+- **Voyage MD** toggle above the output (off by default, saved with the project). It writes every tab as flat Markdown: `## Name's …` headings for characters and one `## Location: Name` style heading for everything else, bold labels on their own line, short `*` lists, and prose with one sentence per line. No XML tags. It applies to copy, .md, lorebook exports, live sync and imported cards. The [Cast] Relationships entry becomes a `*` list.
 - **Climax response** field for main characters, under Body & intimate details. It exports in both formats when filled in.
 - Paste import and lorebook import read Voyage MD back into the right fields. Anything with no matching field goes to Notes. Longer texts that didn't end with punctuation come back with the period the format adds, and single line breaks between sentences come back as spaces.
 
