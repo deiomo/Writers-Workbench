@@ -588,6 +588,7 @@ pre#out .h{color:var(--accent)}
         <div class="field"><label>Usual underwear</label><textarea data-k="underwear" placeholder="What they default to. Practical and worn soft, or chosen with someone in mind."></textarea></div>
         <div class="field"><label>Marks, scars, piercings, tattoos</label><textarea data-k="marks" placeholder="What's normally covered — and what a partner would notice first."></textarea></div>
         <div class="field"><label>Scent &amp; skin</label><textarea data-k="scent" placeholder="How they smell, how warm they run, how their skin feels."></textarea></div>
+        <div class="field"><label>Climax response</label><textarea data-k="climax" placeholder="What gives them away, the sounds they make, how they feel about it afterwards."></textarea></div>
         <div class="field"><label>Anything else</label><textarea data-k="nsfwOther"></textarea></div>
       </div>
     </details>
@@ -1787,6 +1788,7 @@ Ly must not suspect Mara without finding evidence.</pre>
         <h2>Using it</h2>
         <ul>
           <li>Type the name once. It fills the wrapper tag and every section tag in the output, so a character named Kou exports as <code>&lt;Kou&gt;</code> with sections like <code>&lt;Kou_backstory&gt;</code>.</li>
+          <li>Tick <strong>Voyage MD</strong> above the output to write Main and Side characters as flat Markdown instead: <code>##</code> headings, bold labels and short <code>*</code> lists, no XML tags. It applies to copy, .md, lorebooks and live sync, and is saved with the project. The other tabs keep their XML tags.</li>
           <li>Every field is optional. Empty sections are dropped from the output unless you turn off <em>Hide empty</em>.</li>
           <li>The <strong>Scenario</strong> tab holds setting blocks. They export as a lorebook with a single entry, always active by default. Use Lorebook settings to change activation and placement.</li>
           <li>The <strong>Locations</strong> tab exports a lorebook of keyed entries. Each fires when its trigger words appear — set them yourself for generic names like "the kitchen".</li>
@@ -1812,6 +1814,7 @@ Ly must not suspect Mara without finding evidence.</pre>
       <span class="pv-title" id="pvTitle">Markdown output</span>
       <span id="totalTok" title="Estimated, not a real tokenizer count">~0 tokens</span>
       <label class="toggle" title="Hide empty sections"><input type="checkbox" id="hideEmpty" checked> Hide empty</label>
+      <label class="toggle" title="Export characters as flat Markdown (## headings, bold labels, short * lists) instead of XML tags"><input type="checkbox" id="voyageMd"> Voyage MD</label>
       <div class="pv-actions">
         <button class="btn" id="btnCopy">Copy</button>
         <button class="btn" id="btnAll" hidden>Download lorebook .json</button>
@@ -2087,7 +2090,7 @@ function seg(st, kind, hide){
     }
 
     const nsfwPairs = kv([["Chest",g("chest")],["Hips & rear",g("hips")],["Genitals",g("genitals")],["Body & pubic hair",g("bodyHair")]]);
-    const nsfwFree = [["Usual underwear",g("underwear")],["Marks",g("marks")],["Scent & skin",g("scent")],["Other",g("nsfwOther")]].filter(x=>x[1]);
+    const nsfwFree = [["Usual underwear",g("underwear")],["Marks",g("marks")],["Scent & skin",g("scent")],["Climax response",g("climax")],["Other",g("nsfwOther")]].filter(x=>x[1]);
     if(nsfwPairs.length || nsfwFree.length || !hide){
       let t = "# "+P+" Body & Intimate Details\n\n";
       if(nsfwPairs.length) t += nsfwPairs.join("\n");
@@ -2195,14 +2198,7 @@ function seg(st, kind, hide){
   }
 
   // voice (shared shape)
-  const dlg = listOf("dialogue");
-  let allDlg = dlg;
-  if(PROMPTS_FOR[kind] && st.fields.usePrompts){
-    const answered = PROMPTS_FOR[kind]
-      .map(pr=>(st.fields["dlg_"+pr[0]]||"").trim())
-      .filter(Boolean);
-    allDlg = answered.concat(dlg);
-  }
+  const allDlg = voiceLines(st, kind);
   if(g("tone")||allDlg.length||!hide){
     let v = "# Voice & Example Dialogue\n\nTone: "+g("tone");
     if(allDlg.length) v += "\n\nExample Dialogue:\n"+allDlg.map(d=>"- "+d).join("\n");
@@ -2210,6 +2206,13 @@ function seg(st, kind, hide){
   }
   block("notes", "Notes", g("notes"));
   return S_;
+}
+
+/* example dialogue: answered writing prompts first, then the free lines */
+function voiceLines(st, kind){
+  const dlg = (st.lists.dialogue||[]).map(s=>s.trim()).filter(Boolean);
+  if(!PROMPTS_FOR[kind] || !st.fields.usePrompts) return dlg;
+  return PROMPTS_FOR[kind].map(pr=>(st.fields["dlg_"+pr[0]]||"").trim()).filter(Boolean).concat(dlg);
 }
 
 /* Section tag names. Keys are the push() keys used in seg(); values are the
@@ -2254,8 +2257,332 @@ function wrapSeg(st, kind, x){
   if(!body) return "";
   return "<"+t+">\n" + body + "\n</"+t+">";
 }
+/* ================= Voyage MD =================
+   Optional flat-Markdown layout for the Main and Side tabs: "##" headings, a bold label
+   on its own line, short "*" lists under it, and prose with one sentence per line.
+   One table drives both the export and the import. Rows: [form section, label, items, type]
+     no type   items = [[sub-label or null, field key], …]; one field is prose, several a list
+     list      items = list key
+   Special rows: name, relationships, dialogue. */
+const VOYAGE_ANTHRO = [["Coat","coat"],["Ears","ears"],["Tail","tail"],["Muzzle & teeth","muzzle"],
+  ["Hands & feet","pawsHands"],["Build & stance","stance"],["Other features","anthroOther"]];
+const VOYAGE_STATUS = ["status","Status",[[null,"statusWhere"],["Feelings about it","statusFeel"]]];
+const VOYAGE_KNOWS  = ["triggers","Knowledge",[["Knows","knows"],["Wrongly believes","wrongBelief"]]];
+const VOYAGE = {
+  main: [
+    ["Identity & Background", [
+      ["identity","Name",null,"name"],
+      ["identity","Demographics",[["Age","age"],["Race","race"],["Species","species"],["Orientation","orientation"],["Occupation","occupation"]]],
+      VOYAGE_STATUS,
+      ["backstory","History",[[null,"backstory"]]],
+      ["abilities","Abilities & Skills",[[null,"abilities"]]],
+      ["abilities","Weaknesses",[[null,"weaknesses"]]],
+      ["personalGoal","Goal",[[null,"goal"],["Personal goal","personalGoal"]]]
+    ]],
+    ["Appearance & Presence", [
+      ["appearance","Face & Hair",[["Skin","skin"],["Face","face"],["Eyes","eyes"],["Hair","hair"]]],
+      ["appearance","Attire",[[null,"clothes"]]],
+      ["appearance","Overall Vibe",[[null,"vibe"]]],
+      ["anthro","Non-Human Features",VOYAGE_ANTHRO],
+      ["presence","Presence",[[null,"presence"]]]
+    ]],
+    ["Body & Intimate Details", [
+      ["appearance","Build",[["Height","height"],["Body type","body"]]],
+      ["nsfwLook","Intimate Anatomy",[["Chest","chest"],["Hips & rear","hips"],["Genitals","genitals"],["Marks","marks"]]],
+      ["nsfwLook","Grooming & Underwear",[["Body & pubic hair","bodyHair"],["Underwear","underwear"]]],
+      ["nsfwLook","Scent & Skin",[[null,"scent"]]],
+      ["nsfwLook","Climax Response",[[null,"climax"]]],
+      ["nsfwLook","Other Body Details",[[null,"nsfwOther"]]]
+    ]],
+    ["Personality & Psychology", [
+      ["tags","Traits","tags","list"],
+      ["contradiction","Core Contradiction",[[null,"contradiction"]]],
+      ["triggers","Core Belief & Strategy",[[null,"coreBelief"],["Strategy","protectiveStrategy"],["Emotional need","emotionalNeed"],["What shifts it","changeCondition"]]],
+      VOYAGE_KNOWS,
+      ["triggers","Behavior","triggers","list"]
+    ]],
+    ["Intimacy", [
+      ["intimacy","Core Dynamic",[[null,"intimacy"]]],
+      ["intimacy","Boundaries & Friction Points",[[null,"friction"]]],
+      ["intimacy","Drawn To",[[null,"drawnTo"]]],
+      ["intimacy","Kinks & Turn-Ons","kinks","list"],
+      ["intimacy","Turn-Offs & Hard Limits","limitsNsfw","list"],
+      ["intimacy","Solo Habits",[["Frequency","soloFrequency"],["Setting","soloWhere"],["Fantasies","soloFantasy"],["Feelings","soloFeeling"]]]
+    ]],
+    ["Hobbies, Quirks & Relationships", [
+      ["hobbies","Hobbies","hobbies","list"],
+      ["likes","Likes","likes","list"],
+      ["likes","Dislikes","dislikes","list"],
+      ["likes","Fears","fears","list"],
+      ["quirks","Quirks",[[null,"quirks"]]],
+      ["relationships","Relationships","relationships","relationships"]
+    ]],
+    ["Voice & Dialogue", [
+      ["voice","Tone",[[null,"tone"]]],
+      ["voice","Example Dialogue","dialogue","dialogue"]
+    ]]
+  ],
+  side: [
+    ["Identity & Background", [
+      ["identity","Name",null,"name"],
+      ["identity","Demographics",[["Age","age"],["Race","race"],["Role","role"]]],
+      VOYAGE_STATUS,
+      ["function","Function in the Story",[[null,"function"]]],
+      ["function","Connection to the Cast",[[null,"connection"]]],
+      ["want","Goal",[[null,"want"]]]
+    ]],
+    ["Appearance & Presence", [
+      ["look","Look",[[null,"look"]]],
+      ["presence","Presence",[[null,"presence"]]]
+    ]],
+    ["Personality & Psychology", [
+      ["tags","Traits","tags","list"],
+      VOYAGE_KNOWS,
+      ["triggers","Behavior","triggers","list"]
+    ]],
+    ["Hobbies, Quirks & Relationships", [
+      ["quirk","Quirks",[[null,"quirk"]]],
+      ["relationships","Relationships","relationships","relationships"]
+    ]],
+    ["Voice & Dialogue", [
+      ["voice","Tone",[[null,"tone"]]],
+      ["voice","Example Dialogue","dialogue","dialogue"]
+    ]]
+  ]
+};
+const VOYAGE_END = "[.!?…:;,。！？][\"'”’)\\]*_}]*";
+const voyageOn = kind => (kind==="main" || kind==="side") && $("#voyageMd").checked;
+const voyageDot = s => new RegExp(VOYAGE_END+"$").test(s) ? s : s+".";
+const voyageItem = s => /\s/.test(s) ? voyageDot(s) : s;   // only multi-word items end with a period
+const voyageBullet = (s, label) => "* "+(label ? label+": " : "")+s.replace(/\n(?=[^\n])/g, "\n  ");
+/* prose with each sentence on its own line; quotes, lists and "Dr. Kou" stay in one piece */
+function voyageSentences(text){
+  return text.split("\n").map(line=>{
+    if(/^\s*([-*•]|\d+[.)])\s/.test(line)) return line;
+    let o = "", from = 0;
+    for(const m of line.matchAll(/[.!?…][.!?…"'”’)\]*_]*\s+(?=[\p{Lu}\p{N}"“‘'*({\[])/gu)){
+      const head = line.slice(from, m.index+m[0].length);
+      if((head.match(/"/g)||[]).length % 2 || (head.match(/“/g)||[]).length !== (head.match(/”/g)||[]).length) continue;
+      if(m[0][0]==="." && /(^|[\s("“])(Mr|Mrs|Ms|Dr|St|Jr|Sr|Prof|Lt|Sgt|Capt|vs|etc|No|e\.g|i\.e|\p{Lu})$/u.test(line.slice(from, m.index))) continue;
+      o += head.trimEnd()+"\n"; from = m.index+m[0].length;
+    }
+    return o+line.slice(from);
+  }).join("\n");
+}
+/* import: sentence-per-line prose back into running paragraphs */
+const voyageRejoin = s => s.replace(new RegExp("([.!?…][\"'”’)\\]*_]*)\\n(?=\\S)(?!\\s*(?:[-*•]|\\d+[.)])\\s)","g"), (all, end, at)=>{
+  const line = s.slice(s.lastIndexOf("\n", at)+1, at);
+  return /^\s*([-*•]|\d+[.)])\s/.test(line) ? all : end+" ";
+});
+/* -> [{title, rows:[{key, md}]}]; key is the form section the row's tokens count toward */
+function voyageSections(st, kind, hide){
+  const g = k => (typeof st.fields[k]==="string" ? st.fields[k] : "").trim();
+  const listOf = k => (st.lists[k]||[]).map(x=>x.trim()).filter(Boolean);
+  const name = st.name.trim() || "[Name]";
+  const P = name+"'s ";
+  const out_ = VOYAGE[kind].map(([title, rows])=>{
+    const made = [];
+    rows.forEach(([key, label, items, type])=>{
+      const bold = label==="Drawn To" ? "**"+name+" is Drawn To**:" : "**"+P+label+"**:";
+      const add = lines => { if(lines.length || !hide) made.push({key:key, md:[bold].concat(lines).join("\n")}); };
+      if(type==="name"){
+        const al = g("aliases");
+        if(st.imported ? !(g("fullName") || al) : (hide && !st.name.trim() && !g("fullName") && !al)) return;
+        made.push({key:key, md:"**Name**: "+(g("fullName") || name)+(al ? " (aliases: "+al+")" : "")});
+      } else if(!type){
+        if(key==="anthro" && !st.fields.useAnthro) return;
+        const filled = items.filter(x=>g(x[1]));
+        add(items.length===1 ? filled.map(x=>voyageSentences(voyageDot(g(x[1]))))
+                             : filled.map(x=>voyageBullet(voyageItem(g(x[1])), x[0])));
+      } else if(type==="relationships"){
+        const graph = window.wwRelationshipsForCard ? window.wwRelationshipsForCard(st) : [];
+        add(graph.concat(listOf(items)).map(t=>voyageBullet(voyageDot(t))));
+      } else if(type==="dialogue") add(voiceLines(st, kind).map(t=>voyageBullet(t)));
+      else add(listOf(items).map(t=>voyageBullet(voyageItem(t))));
+    });
+    return {title:title, rows:made};
+  });
+  const notes = g("notes");
+  if(notes || !hide) out_.push({title:"Notes", rows:[{key:"notes", md:notes}]});
+  return out_.filter(x=>x.rows.length);
+}
+function voyageMd(st, kind, hide){
+  const P = (st.name.trim() || "[Name]")+"'s ";
+  return voyageSections(st, kind, hide)
+    .map(x=>("## "+P+x.title+"\n\n"+x.rows.map(r=>r.md).join("\n\n")).trim()).join("\n\n");
+}
+
+/* a Voyage MD heading: "## Kou's Identity & Background" */
+const VOYAGE_HEAD = new RegExp("^#{1,6}[ \\t]+(.+?)['’]s[ \\t]+("+
+  VOYAGE.main.map(x=>x[0]).concat("Notes").join("|")+")[ \\t]*$","i");
+const VOYAGE_LABEL = /^\*\*([^\n]+?)(:?)\*\*(:?)[ \t]*([\s\S]*)$/;
+function isVoyage(text){
+  return String(text||"").split(/\r?\n/).some(l=>{ const m = l.match(VOYAGE_HEAD); return m && !/^notes$/i.test(m[2]); });
+}
+/* Voyage MD -> the same proposals parsePastedCharacter() makes. Also reads profiles that
+   put the value on a labelled bullet ("- **Kou's Attire**: Lab coat."). Anything without a
+   matching field goes to Notes, and text outside the sections to the normal parser. */
+function parseVoyage(text, kind){
+  const form = document.getElementById("form-"+kind);
+  const low = x => x.toLowerCase().replace(/\s+/g," ").trim();
+  const rowsByLabel = {}, props = [], rest = [], notes = [], fields = {}, lists = {};
+  VOYAGE[kind].forEach(([,rows])=>rows.forEach(r=>{ if(r[1]) rowsByLabel[low(r[1])] = r; }));
+  const unDot = v => v.replace(/([^.])\.$/,"$1");
+  const setField = (key, v)=>{
+    v = v.trim(); if(!v) return;
+    // one-line inputs lose the period the export added
+    if(!form.querySelector('textarea[data-k="'+key+'"]')) v = unDot(v);
+    fields[key] = fields[key] ? fields[key]+"\n\n"+v : v;
+  };
+  const addList = (key, v)=>{
+    v = v.trim(); if(!v) return;
+    if(!LISTS[key].multiline) v = unDot(v);
+    (lists[key] = lists[key] || []).push(v);
+  };
+  let name = "", section = "", item = null, noteLines = null;
+  const relation = v => LIST_KEYS[kind].includes("relationships") ? addList("relationships", v) : notes.push("Relationship: "+v.trim());
+
+  const bareLabel = l=>{
+    if(name && l.startsWith(name+" & ")) return l;
+    if(name && l.startsWith(name+" is ")) return l.slice(name.length+4);
+    if(name && l.startsWith(name) && /^['’]s /.test(l.slice(name.length))) return l.slice(name.length+3);
+    return rowsByLabel[low(l)] ? l : l.replace(/^.+?['’]s\s+/,"").replace(/^.+?\s+is\s+(?=drawn to$)/i,"");
+  };
+  const labelRow = text=>{
+    const m = text.match(VOYAGE_LABEL);
+    return m && (m[2] || m[3]) ? rowsByLabel[low(bareLabel(m[1].trim()))] : null;
+  };
+
+  const flush = ()=>{
+    if(!item) return;
+    const {subs, flat} = item; let body = item.body; item = null;
+    if(flat){
+      // a bold label on its own line: prose, or a list whose items may run over several lines
+      const row = labelRow(body);
+      if(row && !row[3] && row[2].length===1){
+        body += " "+voyageRejoin(flat.join("\n").trim());
+      } else {
+        const prose = [];
+        flat.forEach(l=>{
+          const b = l.match(/^[-*•]\s+(.*)$/);
+          if(b) subs.push(b[1]);
+          else if(subs.length) subs[subs.length-1] += "\n"+l.replace(/^ {0,2}/,"");
+          else prose.push(l);
+        });
+        body += " "+prose.join("\n").trim();
+      }
+    }
+    const m = body.match(VOYAGE_LABEL);
+    const colon = !!(m && (m[2] || m[3]));
+    const val = m ? m[4].trim() : "";
+    const label = m ? bareLabel(m[1].trim()) : "";
+    if(colon && name && label.startsWith(name+" & ")){ if(val) relation(label.slice(name.length+3)+": "+val); return; }
+    const row = labelRow(body);
+    if(!row){
+      if(section==="personality & psychology" && (!colon || /^when\b/i.test(label)))
+        addList("triggers", m && !colon ? body.replace(/^\*\*([^\n]+?)\*\*/,"$1") : body);
+      else if(section==="voice & dialogue") addList("dialogue", body);
+      else if(colon){ if(val || subs.length) notes.push(label+": "+[val].concat(subs.map(x=>"- "+x)).filter(Boolean).join("\n")); }
+      else notes.push(body);
+      return;
+    }
+    const [, , items, type] = row;
+    if(type==="name"){
+      const a = val.match(/^([\s\S]*?)\s*\(aliases:\s*([\s\S]*)\)\.?$/i);
+      const full = unDot(a ? a[1] : val).trim();
+      if(!name && full && full!=="[Name]") name = full;
+      if(full && full!==name && full!=="[Name]") setField("fullName", full);
+      if(a) setField("aliases", a[2]);
+    } else if(type==="relationships"){ [val].concat(subs).filter(x=>x.trim()).forEach(relation); }
+    else if(type){
+      if(val){
+        if(items==="tags") unDot(val).split(val.includes(";") ? ";" : ",").forEach(x=>addList(items, x));
+        else addList(items, val);
+      }
+      subs.forEach(x=>{
+        const k = x.match(/^\*\*([^\n]+?)\*\*:[ \t]*([\s\S]+)$/);
+        addList(items, k ? k[1]+" — "+k[2] : x);
+      });
+    } else {
+      if(flat && items.length>1 && subs.length){
+        [val].concat(subs).filter(x=>x.trim()).forEach(x=>{
+          const f = items.find(i=>i[0] && x.startsWith(i[0]+":")), main = items.find(i=>!i[0]);
+          if(f) setField(f[1], x.slice(f[0].length+1));
+          else if(main) setField(main[1], x); else notes.push(label+": "+x.trim());
+        });
+        return;
+      }
+      const full = [val].concat(subs.map(x=>"- "+x)).filter(Boolean).join("\n");
+      const labels = items.filter(x=>x[0]);
+      let first = full;
+      if(labels.length){
+        const re = new RegExp("(^|"+VOYAGE_END+"\\s+)("+labels.map(x=>pasteReEsc(x[0])).join("|")+"):[ \\t]*","g");
+        const hits = [...full.matchAll(re)];
+        first = hits.length ? full.slice(0, hits[0].index+hits[0][1].length) : full;
+        hits.forEach((h,i)=>{
+          const end = i+1<hits.length ? hits[i+1].index+hits[i+1][1].length : full.length;
+          setField(labels.find(x=>x[0]===h[2])[1], full.slice(h.index+h[0].length, end));
+        });
+      }
+      if(first.trim()){
+        const main = items.find(x=>!x[0]);
+        if(main) setField(main[1], first); else notes.push(label+": "+first.trim());
+      }
+    }
+  };
+
+  let gap = false;
+  String(text).replace(/\r\n?/g,"\n").split("\n").forEach(line=>{
+    const h = line.match(VOYAGE_HEAD);
+    if(h){
+      flush(); gap = false;
+      const n = h[1].trim();
+      if(!name && n!=="[Name]") name = n;
+      section = low(h[2]); noteLines = section==="notes" ? [] : null;
+      if(noteLines) notes.push(noteLines);
+      return;
+    }
+    if(noteLines){ noteLines.push(line); return; }
+    // an imported card's other text ("# First message") follows its sections
+    const own = line.match(/^# (.+)$/);
+    if(own && CARD_TEXT_FIELDS.some(x=>x[1]===own[1])){ flush(); section = ""; }
+    if(!section){ rest.push(line); return; }
+    const lab = line.match(VOYAGE_LABEL);
+    if(lab && (lab[2] || lab[3])){ flush(); gap = false; item = {body:line, subs:[], flat:[]}; return; }
+    if(item && item.flat){ item.flat.push(line); return; }
+    if(!line.trim()){ gap = true; return; }
+    if(/^(-{3,}|`{3}\w*)\s*$/.test(line)){ flush(); return; }
+    const b = line.match(/^(\s*)[-*•]\s+(.*)$/);
+    const pad = line.match(/^\s*/)[0].length;
+    if(b && !pad){ flush(); item = {body:b[2], subs:[]}; gap = false; return; }
+    if(item && (pad || !gap)){
+      const nl = gap ? "\n\n" : "\n";
+      if(b && pad<4) item.subs.push(b[2]);
+      else if(item.subs.length) item.subs[item.subs.length-1] += nl+line.replace(/^ {0,4}/,"");
+      else item.body += nl+line.replace(/^ {0,2}/,"");
+      gap = false; return;
+    }
+    flush(); gap = false; rest.push(line);
+  });
+  flush();
+
+  if(name) props.push({label:"Name", apply:{kind:"name", value:name}, preview:name});
+  const taken = new Set();
+  if(rest.join("").trim()) parsePastedCharacter(rest.join("\n"), kind).forEach(p=>{
+    if(p.apply.kind==="name") return;
+    taken.add(p.apply.key); props.push(p);
+  });
+  Object.entries(fields).forEach(([k,v])=>props.push({label:prettyLabel(k),
+    apply:{kind:taken.has(k) ? "append" : "field", key:k, value:v}, preview:v}));
+  Object.entries(lists).forEach(([k,v])=>props.push({label:prettyLabel(k), apply:{kind:"list", key:k, value:v}, preview:v.join(" · ")}));
+  const n = notes.map(x=>Array.isArray(x) ? x.join("\n").trim() : x).filter(Boolean).join("\n\n");
+  if(n) props.push({label:"Notes", apply:{kind:"append", key:"notes", value:n}, preview:n.slice(0,140)});
+  return props;
+}
+
 function cardMd(st, kind, hide){
   if(st.imported && (kind==="main" || kind==="side")) return importedLoreText(st,kind);
+  if(voyageOn(kind)) return voyageMd(st, kind, hide)+"\n";
   const parts = seg(st, kind, hide).map(x=>wrapSeg(st, kind, x)).filter(Boolean);
   return "<"+tagOf(st,kind)+">\n" + parts.join("\n\n").replace(/\n{3,}/g,"\n\n").trim() + "\n</"+tagOf(st,kind)+">\n";
 }
@@ -2275,14 +2602,17 @@ function render(){
     while((j = s.indexOf(needle, i)) > -1){ o += esc(s.slice(i,j))+'<span class="n">'+esc(needle)+'</span>'; i = j+needle.length; }
     return o + esc(s.slice(i));
   };
-  const html = md.split("\n").map(line=>/^<\/?[\p{L}\p{M}\p{N}_.\-]+>$/u.test(line)
+  const voyage = voyageOn(mode);
+  $("#voyageMd").closest("label").style.display = VOYAGE[mode] ? "" : "none";   // characters only
+  const html = md.split("\n").map(line=>(/^<\/?[\p{L}\p{M}\p{N}_.\-]+>$/u.test(line) || (voyage && /^## /.test(line)))
     ? '<span class="h">'+hlName(line)+'</span>' : hlName(line)).join("\n");
   out.innerHTML = html;
 
   // per-section tokens
-  const segs = seg(cur(), mode, $("#hideEmpty").checked);
+  const hide = $("#hideEmpty").checked;
   const byKey = {};
-  segs.forEach(x=>{ byKey[x.key] = (byKey[x.key]||0) + estTokens(wrapSeg(cur(), mode, x)); });
+  if(voyage) voyageSections(cur(), mode, hide).forEach(x=>x.rows.forEach(r=>{ byKey[r.key] = (byKey[r.key]||0) + estTokens(r.md); }));
+  else seg(cur(), mode, hide).forEach(x=>{ byKey[x.key] = (byKey[x.key]||0) + estTokens(wrapSeg(cur(), mode, x)); });
   Array.from(pane().querySelectorAll(".tok")).forEach(el=>{
     const t = byKey[el.dataset.tok] || 0;
     el.textContent = t ? "~"+fmtTok(t)+"t" : "";
@@ -2309,7 +2639,7 @@ const COUNT_MAP = {
         anthro:["coat","ears","tail","muzzle","pawsHands","stance","anthroOther"],
         status:["statusWhere","statusFeel"], presence:["presence"],
         triggers:["coreBelief","protectiveStrategy","emotionalNeed","changeCondition","knows","wrongBelief"],
-        nsfwLook:["chest","hips","genitals","bodyHair","underwear","marks","scent","nsfwOther"],
+        nsfwLook:["chest","hips","genitals","bodyHair","underwear","marks","scent","climax","nsfwOther"],
         backstory:["backstory"], abilities:["abilities","weaknesses"], contradiction:["contradiction"],
         intimacy:["intimacy","drawnTo","friction","soloFrequency","soloWhere","soloFantasy","soloFeeling"], quirks:["quirks"],
         personalGoal:["personalGoal"], voice:["tone"], notes:["notes"]},
@@ -2539,6 +2869,7 @@ $$("[data-add]").forEach(btn=>{
 });
 
 $("#hideEmpty").addEventListener("change", render);
+$("#voyageMd").addEventListener("change", render);
 
 /* ================= toast ================= */
 let tid;
@@ -2662,6 +2993,9 @@ const MASTER_KINDS = [
   ["concept",  "Concept"]
 ];
 function entryHasContent(st, kind, hide){
+  if(voyageOn(kind) && !st.imported)
+    return voyageSections(st, kind, true).some(x=>x.rows.some(r=>r.md && !(r.key==="identity" && /^\*\*Name\*\*:/.test(r.md) &&
+      !(st.fields.fullName||"").trim() && !(st.fields.aliases||"").trim())));
   const md = cardMd(st, kind, hide);
   // more than the bare wrapper + identity name line
   return md.replace(/<[^>]+>/g,"").replace(/^Name: .*$/m,"").trim().length > 0;
@@ -4588,6 +4922,7 @@ function snapshot(){
     relationships: RELATIONSHIPS, relationshipPositions: REL_POS, relationshipLoreSettings: REL_LORE_STATE.loreSettings || {},
     mainConstant: $("#mainConstant") ? $("#mainConstant").checked : false,
     hideEmpty: $("#hideEmpty").checked,
+    voyageMd: $("#voyageMd").checked,
     savedAt: Date.now()
   };
 }
@@ -4600,7 +4935,7 @@ function emptyProjectState(){
   return {
     v:2, mode:"main", rosters:rosters, lore:lore,
     relationships:[], relationshipPositions:{},
-    mainConstant:false, hideEmpty:true, savedAt:Date.now()
+    mainConstant:false, hideEmpty:true, voyageMd:false, savedAt:Date.now()
   };
 }
 
@@ -4659,6 +4994,7 @@ function resetWorkspaceData(){
   LORE_IDS.forEach(id=>{ const el=document.getElementById(id); if(el) el.value=""; });
   if($("#mainConstant")) $("#mainConstant").checked=false;
   if($("#hideEmpty")) $("#hideEmpty").checked=true;
+  $("#voyageMd").checked=false;
   mode="main";
 }
 
@@ -4689,6 +5025,7 @@ function applyProjectState(d){
   });
   if($("#mainConstant")) $("#mainConstant").checked=!!d.mainConstant;
   if(typeof d.hideEmpty==="boolean") $("#hideEmpty").checked=d.hideEmpty;
+  $("#voyageMd").checked=d.voyageMd===true;
   if(typeof d.mode==="string" && Object.hasOwn(S,d.mode)) mode=d.mode;
 }
 
@@ -5035,6 +5372,9 @@ function lorebookToProjectState(book, opts){
   if(mainConstant) state.mainConstant = true;
   const relSecRe = new RegExp('^[ \\t]*<('+PASTE_TAG+'_relationships)>[ \\t]*\\n?([\\s\\S]*?)\\n?[ \\t]*</\\1>[ \\t]*$','gmu');
   const pendingSettings = [];
+  const castLines = new Set();
+  const castKey = l=>l.replace(/\s+/g,' ').replace(/\.$/,'').trim();
+  entries.filter(isCast).forEach(e=>String(e.content || '').split(/\r?\n/).forEach(l=>castLines.add(castKey(l))));
 
   entries.forEach(e=>{
     const comment = String(e.comment || '').trim();
@@ -5069,6 +5409,20 @@ function lorebookToProjectState(book, opts){
     if(e.uid !== undefined) links.push({ uid:e.uid, wwId:st.id });
     const found = parsePastedCharacter(content, kind);
     let props = found;
+    if(VOYAGE[kind] && isVoyage(content)){
+      state.voyageMd = true;
+      /* relationship lines that came from the graph are rebuilt from the [Cast] entry */
+      if(hasCast){
+        const who = ((found.find(p=>p.apply.kind === 'name') || {apply:{}}).apply.value) || title;
+        const inCast = v=>castLines.has(castKey(who+' to '+v));
+        props.forEach(p=>{
+          if(p.apply.kind === 'list' && p.apply.key === 'relationships') p.apply.value = p.apply.value.filter(v=>!inCast(v));
+          if(kind === 'side' && p.apply.key === 'notes') p.apply.value = p.apply.value.split('\n\n')
+            .filter(x=>!(x.startsWith('Relationship: ') && inCast(x.slice(14)))).join('\n\n');
+        });
+        props = props.filter(p=>p.apply.value.length);
+      }
+    }
     if(!workbench){
       // an entry from elsewhere is named by its comment, then its heading, then its keys
       const parsed = props.find(p=>p.apply.kind === 'name');
@@ -5457,6 +5811,7 @@ async function readExternalCardFile(file){
     originalFile:cardBytesToBase64(bytes),isPng:png};
 }
 function importedTemplateText(st,kind){
+  if(voyageOn(kind)) return voyageMd(st,kind,true);
   return seg(st,kind,true).filter(x=>x.key!=='identity' || Object.entries(st.fields).some(([k,v])=>
     ['fullName','aliases','age','race','species','orientation','occupation','goal','role'].includes(k) && typeof v==='string' && v.trim()))
     .map(x=>wrapSeg(st,kind,x)).filter(Boolean).join('\n\n');
@@ -5699,7 +6054,7 @@ const PASTE_LABELS_CHAR = {
   'core dynamic':'intimacy', 'drawn to':'drawnTo', 'friction points':'friction',
   'chest':'chest', 'hips':'hips', 'hips and rear':'hips', 'genitals':'genitals',
   'body and pubic hair':'bodyHair', 'pubic hair':'bodyHair', 'usual underwear':'underwear',
-  'underwear':'underwear', 'marks':'marks', 'scent':'scent', 'scent and skin':'scent',
+  'underwear':'underwear', 'marks':'marks', 'scent':'scent', 'scent and skin':'scent', 'climax response':'climax', 'climax':'climax',
   'coat':'coat', 'ears':'ears', 'tail':'tail', 'muzzle':'muzzle', 'muzzle and teeth':'muzzle',
   'hands and feet':'pawsHands', 'build and stance':'stance',
   'abilities/skills':'abilities', 'weaknesses':'weaknesses',
@@ -5998,6 +6353,7 @@ function pasteKeyValues(body, kind, name, runOn){
 
 /* main parser: text -> proposed changes */
 function parsePastedCharacter(text, kind){
+  if(VOYAGE[kind] && isVoyage(text)) return parseVoyage(text, kind);
   PM = pasteMapsFor(kind);
   const proposals = [];   // {label, apply:{kind:'field'|'list'|'name', key, value}, preview}
   let name = '';
@@ -7382,6 +7738,7 @@ pre#out .n{color:#e8b880}
   white-space:pre-wrap;
 }
 .ww-doc li::marker{color:var(--name)}
+.ww-doc li.ww-sub{margin-left:1.4em}
 
 .ww-sr-only{
   position:absolute!important;
@@ -8075,8 +8432,10 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
 
   const totalTokBadge = document.getElementById("totalTok");
   const hideEmptyToggle = document.getElementById("hideEmpty");
+  const voyageToggle = document.getElementById("voyageMd");
   if(totalTokBadge) toolsRow.append(totalTokBadge);
   if(hideEmptyToggle && hideEmptyToggle.closest("label")) toolsRow.append(hideEmptyToggle.closest("label"));
+  if(voyageToggle) toolsRow.append(voyageToggle.closest("label"));
   toolsRow.append(targetLabel);
   tools.append(toolsRow, progressLine, help);
   preview.insertBefore(tools, output);
@@ -8099,6 +8458,7 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
     } else {
       const box = document.createElement("div");
       for (let i = 0; i < sel.rangeCount; i++) box.append(sel.getRangeAt(i).cloneContents());
+      box.querySelectorAll("strong").forEach(b => b.replaceWith("**" + b.textContent + "**"));
       const blocks = [];
       const walk = el => {
         for (const n of el.childNodes) {
@@ -8108,7 +8468,7 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
           if (n.tagName === "H1") { if (t) blocks.push("# " + t); }
           else if (n.tagName === "H2" || n.tagName === "H3") { if (t) blocks.push("## " + t); }
           else if (n.tagName === "UL" || n.tagName === "OL") {
-            const items = [...n.children].map(li => "- " + li.textContent.trim()).filter(x => x.length > 2);
+            const items = [...n.children].map(li => (li.classList.contains("ww-sub") ? "  - " : "- ") + li.textContent.trim()).filter(x => x.trim().length > 2);
             if (items.length) blocks.push(items.join("\n"));
           }
           else if (n.tagName === "LI") { if (t) blocks.push("- " + t); }
@@ -8164,6 +8524,17 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
       : ((nameField && nameField.value.trim()) || "[Name]");
     documentBody.append(node("h1", "ww-doc-title", title));
 
+    // Voyage MD: show **labels** as bold and keep nested bullets nested.
+    const voyage = !!(voyageToggle && voyageToggle.checked) && (kind === "main" || kind === "side");
+    const rich = (tag, className, text)=>{
+      if(!voyage) return node(tag, "", text);
+      const li = node(tag, className);
+      text.split(/\*\*([^*]+)\*\*/).forEach((part,i)=>{
+        if(part) li.append(i % 2 ? node("strong", "", part) : document.createTextNode(part));
+      });
+      return li;
+    };
+
     let hasTitle = true;
     let sectionDepth = 0;
     let paragraph = [];
@@ -8172,7 +8543,7 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
 
     function flushParagraph(){
       if(!paragraph.length) return;
-      documentBody.append(node("p", "", paragraph.join("\n")));
+      documentBody.append(rich("p", "", paragraph.join("\n")));
       paragraph = [];
     }
 
@@ -8247,7 +8618,7 @@ html[data-theme="paper"] .cluster-dialog{background:rgba(31,122,110,.06)}
           documentBody.append(list);
         }
 
-        lastListItem = node("li", "", bullet[1]);
+        lastListItem = rich("li", /^\s/.test(line) ? "ww-sub" : "", bullet[1]);
         list.append(lastListItem);
         return;
       }

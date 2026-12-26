@@ -36,6 +36,8 @@ A map maker that generates a dynamic description
 
 Character relationship graph
 
+Voyage MD toggle: write main and side characters as flat Markdown (`##` headings, bold labels, short `*` lists) instead of XML-tagged sections.
+
 Paste import: paste a character written anywhere (headings, `Key: value` lines, bullets, XML-style tags) and pick which detected fields to apply.
 
 Lorebook import: load a SillyTavern lorebook (or a Workbench export) back in as a project.
